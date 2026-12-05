@@ -333,6 +333,10 @@
     "transactionIdReusedLead": "This payment is already on an order.",
     "transactionIdReused": "Transaction ID already used for order {{orderNumber}}. If that order is yours, there is nothing more to pay — otherwise send a new payment and enter the transaction ID from it.",
     "transactionIdReusedTrack": "Track that order",
+    "codOrderOpenLead": "You already have an order in progress.",
+    "codOrderOpen": "Order {{orderNumber}} hasn't been delivered yet, so a new cash-on-delivery order can't be placed. To add books or change it, message us on Facebook.",
+    "codOrderOpenTrack": "Track your order",
+    "codOrderOpenMessage": "Message us on Facebook",
     "verify": {
       "verifying": {
         "title": "Thank you for your order!",

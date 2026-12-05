@@ -123,6 +123,25 @@ export class WaitlistInviteMismatchError extends BusinessRuleError {
 }
 
 /**
+ * A cash-on-delivery checkout from a phone that already has a COD order in
+ * progress (waiting for approval, approved, or being packed).
+ *
+ * A BusinessRuleError (422): retrying won't help until that order ships or is
+ * cancelled. `orderNumber` is sent because the person reading this is almost
+ * always a customer who thinks the first order didn't go through, and telling
+ * them which order they already have answers that.
+ */
+export class CodOrderAlreadyOpenError extends BusinessRuleError {
+  readonly code = "COD_ORDER_ALREADY_OPEN";
+
+  constructor(orderNumber: string) {
+    super(`This phone already has cash-on-delivery order ${orderNumber} in progress`, {
+      orderNumber,
+    });
+  }
+}
+
+/**
  * An order number could not be minted in ORDER_NUMBER_ATTEMPTS draws.
  *
  * Retryable in principle, hence a conflict — but in practice this means the

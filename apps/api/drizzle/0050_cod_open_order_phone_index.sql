@@ -1,0 +1,1 @@
+CREATE INDEX "orders_open_cod_phone_idx" ON "orders" USING btree (right(regexp_replace(translate("customer_phone", '০১২৩৪৫৬৭৮৯', '0123456789'), '[^0-9]', '', 'g'), 10)) WHERE "payment_method" = 'cash-on-delivery' AND "status" IN ('PENDING', 'PAYMENT_CONFIRMED', 'PROCESSING');
