@@ -62,6 +62,12 @@ function fakeTx(consumed: unknown[]) {
   const tx = {
     update,
     insert,
+    // The COD checkout takes a per-phone advisory lock, then looks for an open
+    // COD order from the same phone. This customer has none.
+    execute: () => Promise.resolve(undefined),
+    select: () => ({
+      from: () => ({ where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([]) }) }) }),
+    }),
     // insertOrder wraps its INSERT in a savepoint so an order-number collision
     // can be retried; nothing here collides, so this just runs the callback.
     transaction: (fn: (savepoint: unknown) => unknown) => fn(tx),

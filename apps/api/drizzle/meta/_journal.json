@@ -351,6 +351,13 @@
       "when": 1795156858120,
       "tag": "0049_cod_fee",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796476034457,
+      "tag": "0050_cod_open_order_phone_index",
+      "breakpoints": true
     }
   ]
 }

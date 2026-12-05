@@ -329,6 +329,10 @@
     "transactionIdReusedLead": "このお支払いは既に別のご注文に使用されています。",
     "transactionIdReused": "この取引IDはご注文 {{orderNumber}} で使用済みです。そのご注文がお客様のものであれば、追加のお支払いは必要ありません。異なる場合は、改めてご送金のうえ、その取引IDをご入力ください。",
     "transactionIdReusedTrack": "そのご注文を確認する",
+    "codOrderOpenLead": "進行中のご注文があります。",
+    "codOrderOpen": "ご注文 {{orderNumber}} はまだ配達されていないため、新しい代金引換のご注文はできません。本の追加や変更は Facebook でメッセージをお送りください。",
+    "codOrderOpenTrack": "ご注文を確認する",
+    "codOrderOpenMessage": "Facebook でメッセージを送る",
     "verify": {
       "verifying": {
         "title": "ご注文ありがとうございます！",

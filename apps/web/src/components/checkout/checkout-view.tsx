@@ -45,6 +45,7 @@ import { button } from "@/lib/variants";
 import { CheckoutItems } from "./checkout-items";
 import { BookPicker } from "./book-picker";
 import { CouponField } from "./coupon-field";
+import { OpenCodOrderNotice, openCodOrderNumberOf } from "./open-cod-order-notice";
 import { PaymentSection } from "./payment-section";
 import {
   PaymentVerificationModal,
@@ -115,6 +116,9 @@ export function CheckoutView({
      order failed, and the useful answer is a link to it rather than a
      sentence saying no. */
   const [reusedForOrder, setReusedForOrder] = useState<string | null>(null);
+  /* Same idea for cash on delivery: the open COD order this phone already
+     has, which is why a second one was refused. */
+  const [openCodOrder, setOpenCodOrder] = useState<string | null>(null);
   /* What the order endpoint refused for want of stock, pinned to the cart it
      refused. The quote is requoted straight after and normally says the same
      thing on its own; this covers the round-trip before it lands, and the
@@ -292,6 +296,7 @@ export function CheckoutView({
   async function placeOrder(values: CheckoutValues) {
     setSubmitError(null);
     setReusedForOrder(null);
+    setOpenCodOrder(null);
 
     if (shortages.length > 0) {
       setStep("delivery");
@@ -377,9 +382,11 @@ export function CheckoutView({
          gets the generic sentence: the server's message is staff-facing
          English with internal ids in it, and the shopper reads in Bengali. */
       const claimedBy = reusedOrderNumberOf(err);
+      const openOrder = openCodOrderNumberOf(err);
 
       setReusedForOrder(claimedBy);
-      setSubmitError(claimedBy ? null : t("checkout.submitError"));
+      setOpenCodOrder(openOrder);
+      setSubmitError(claimedBy || openOrder ? null : t("checkout.submitError"));
     }
   }
 
@@ -750,6 +757,13 @@ export function CheckoutView({
                     {t("checkout.transactionIdReusedTrack")}
                   </Link>
                 </Notice>
+              ) : null}
+
+              {openCodOrder ? (
+                <OpenCodOrderNotice
+                  orderNumber={openCodOrder}
+                  orderHref={path.order(openCodOrder)}
+                />
               ) : null}
 
               <div className="hidden lg:block">

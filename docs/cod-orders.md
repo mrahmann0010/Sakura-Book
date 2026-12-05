@@ -343,7 +343,7 @@ Goal: the process in §1, end to end.
   - Write an audit entry (e.g. a new `COD_EXPIRED` action), and decide whether an expired order may be reopened.
 - [ ] **Setting:** `codConfirmationHours` on `shop_settings` (default 48), shown in admin settings. Replaces the `COD_CONFIRMATION_HOURS` constant in the customer copy (it must come from the API then).
 - [ ] **Queue badge:** count of COD orders awaiting confirmation, in the admin nav
-- [ ] **Duplicate flag:** another open COD order from the same phone number
+- [x] **Duplicate block (replaces the planned duplicate flag):** checkout refuses a COD order when the same phone already has a COD order in `PENDING`, `PAYMENT_CONFIRMED` or `PROCESSING`, and names that order with links to tracking and Messenger. COD only: prepaid orders neither block nor are blocked. Phones are compared on their last 10 digits (Bangla digits and `+880` handled). Partial expression index `orders_open_cod_phone_idx` (migration 0050) plus a per-phone advisory lock in the checkout transaction, so two tabs can't both get through. Owner decision 2026-12-05; a staff override for real second orders is still open.
 - [ ] **History badge per phone:** delivered / cancelled / denied counts
 
 ### Step 3: COD money tracking
@@ -373,8 +373,8 @@ Goal: the process in §1, end to end.
 | 2026-11-19 | 0A | `payment_status` column, backfill (verified on Postgres), rule in `transition`, contracts, tests. Branch `feat/cod-payment-status` off `deployment` | #100 |
 | 2026-11-19 | 0B | Dashboard + payments page read `payment_status`; admin payment badge. Branch `feat/cod-revenue-by-payment`, stacked on 0A | #100 |
 | 2026-11-19 | 1 | COD back in checkout with tick box; Messenger confirmation step; approve/deny API + panel; migration 0048. Branch `feat/cod-approval-flow`, stacked on 0B | #100 |
-
 | 2026-11-20 | — | COD charge: 1% ISD / 2% SUBURB+OSD, priced server-side, frozen in `orders.cod_fee_cents`; rates editable in Settings → Shipping (migration 0049). Branch `feat/cod-fee` | — |
+| 2026-12-05 | 2 | One open COD order per phone: checkout refuses a second one and names the first (migration 0050; index use and the lock verified on Postgres 18). Branch `feat/cod-duplicate-order-block` off `deployment` | — |
 
 ## 6. Open questions
 

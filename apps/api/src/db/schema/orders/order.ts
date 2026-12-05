@@ -17,6 +17,7 @@ import {
   paymentMethodEnum,
   paymentProviderEnum,
 } from "../enums";
+import { openCodOrderPredicate, phoneMatchKeySql } from "../../open-cod-order.sql";
 import { coupons } from "../marketing/coupon";
 import { timestamps } from "../timestamps";
 import { orderItems } from "./order-item";
@@ -346,6 +347,17 @@ export const orders = pgTable(
     index("orders_payment_claim_retry_idx")
       .on(table.paymentClaimRetryAt)
       .where(sql`"payment_claim_retry_at" IS NOT NULL`),
+
+    /* "Does this phone already have a COD order in progress?" — asked on every
+       COD checkout (orders/open-cod-order.ts). Partial, so it only holds the
+       COD orders not yet shipped or cancelled, and stays small however many
+       orders the shop has taken. Not unique: rows from before the rule may
+       already repeat a phone, and a unique index would fail to build on them.
+       The advisory lock in CheckoutService.rejectOpenCodOrder is what stops
+       two concurrent checkouts. */
+    index("orders_open_cod_phone_idx")
+      .on(phoneMatchKeySql(table.customerPhone))
+      .where(openCodOrderPredicate),
   ],
 );
 
