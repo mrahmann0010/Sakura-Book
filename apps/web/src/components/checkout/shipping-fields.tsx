@@ -186,17 +186,15 @@ export function ShippingFields({
           error={errors.phone?.message}
           {...register("phone")}
         />
-        {/* The courier's fallback number. Optional, and labelled as such —
-            the manifest has a slot for it, most orders will leave it empty. */}
+        {/* The courier's fallback number. Required, and must differ from the
+            first — a parcel with one dead number comes back. */}
         <Input
-          label={
-            <FieldLabel optional={t("checkout.shipping.optionalTag")}>
-              {t("checkout.shipping.secondaryPhone")}
-            </FieldLabel>
-          }
+          label={<FieldLabel required>{t("checkout.shipping.secondaryPhone")}</FieldLabel>}
+          aria-required
           hint={t("checkout.shipping.secondaryPhoneHint")}
           type="tel"
           inputMode="tel"
+          placeholder="01XXXXXXXXX"
           /* Not "tel": autofill would copy the main number in here, which is
              exactly the duplicate this field exists to avoid. */
           autoComplete="off"

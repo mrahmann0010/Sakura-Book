@@ -52,16 +52,16 @@ export const shippingAddressSchema = z.object({
    * A second number for the courier, when the first one does not answer.
    *
    * The delivery service's own manifest carries two — primary and secondary —
-   * and this is the second one. Optional, because most orders have only one
-   * number and a required field here would be filled with a copy of `phone`,
-   * which is worse than an absent value: a courier reading the same number
-   * twice has no fallback and no way to know it.
+   * and this is the second one. Required: a parcel whose only number is
+   * switched off comes back, and on cash on delivery that is a lost order.
+   * It must also differ from `phone` (checked in checkoutSchema below), since
+   * a copy of the first number gives the courier no fallback at all.
    *
    * Free text like `phone`, and normalised to E.164 at the point of sending
    * rather than here — see sms/phone.ts on why the stored form stays what the
-   * customer typed.
+   * customer typed. Orders placed before this was required may have none.
    */
-  secondaryPhone: z.string().trim().max(32).optional(),
+  secondaryPhone: required("Add a second number in case the first can't be reached.").max(32),
   address: required("Add the street, house and area so the courier can find you."),
   city: required("Add the town or city."),
   /**
@@ -129,6 +129,14 @@ export const checkoutSchema = shippingAddressSchema
     notes: z.string().trim().max(500, "Keep delivery notes under 500 characters.").optional(),
   })
   .superRefine((values, ctx) => {
+    if (samePhone(values.phone, values.secondaryPhone)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["secondaryPhone"],
+        message: "Use a different number from the first one.",
+      });
+    }
+
     if (values.method !== "manual-transfer") return;
 
     if (!values.provider) {
@@ -162,6 +170,15 @@ export const checkoutSchema = shippingAddressSchema
       });
     }
   });
+
+/** Same number, however it was typed (spaces, +880, Bangla digits). */
+function samePhone(first: string, second: string): boolean {
+  if (!first || !second) return false;
+  const a = normaliseBdPhone(first) ?? first.replace(/\s|-/g, "");
+  const b = normaliseBdPhone(second) ?? second.replace(/\s|-/g, "");
+
+  return a === b;
+}
 
 /** `z.input` — what the form holds before defaults and transforms are applied. */
 export type CheckoutValues = z.input<typeof checkoutSchema>;

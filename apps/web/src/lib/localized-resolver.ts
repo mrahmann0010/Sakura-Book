@@ -17,6 +17,8 @@ const MESSAGE_KEYS: Record<string, string> = {
   "Add the name the parcel should be addressed to.": "fullName",
   "Use an address like you@example.com so we can send updates.": "email",
   "Add a number the courier can reach you on.": "phone",
+  "Add a second number in case the first can't be reached.": "secondaryPhone",
+  "Use a different number from the first one.": "secondaryPhoneSame",
   "Add the street, house and area so the courier can find you.": "address",
   "Add the town or city.": "city",
   "Choose your area so we can price delivery.": "zone",
