@@ -7,7 +7,7 @@ import {
   type PlaceOrderRequest,
   type ShippingZone,
 } from "@sakura/contracts";
-import { eq, type SQL } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import { toPostgresError } from "../common/errors";
 import { CouponsService } from "../coupons";
 import { DbService } from "../db/db.service";
@@ -25,11 +25,13 @@ import { generateOrderNumber, ORDER_NUMBER_ATTEMPTS } from "./order-number";
 import { firstClaimKey } from "@project-sakura/pay";
 import {
   CartNotOrderableError,
+  CodOrderAlreadyOpenError,
   CouponNotApplicableError,
   OrderNumberExhaustedError,
   TransactionIdAlreadyUsedError,
   WaitlistInviteMismatchError,
 } from "./order.errors";
+import { findOpenCodOrder, phoneMatchKey } from "./open-cod-order";
 import { findTransactionIdClaim } from "./transaction-id-claim";
 import { toOrderResponse, type OrderRow } from "./order.mapper";
 import { findOrder } from "./order.query";
@@ -154,6 +156,10 @@ export class CheckoutService {
        touches no other row — a checkout rejected here has moved no stock and
        consumed no coupon, so there is nothing for the rollback to undo. */
     await this.rejectReusedTransactionId(request, tx);
+
+    /* Same position for the same reason: a phone that already has a COD order
+       in progress is refused before any stock or coupon is touched. */
+    await this.rejectOpenCodOrder(request, idempotencyKey, tx);
 
     // Same reasoning, same position: spending an invalid/expired/already-used
     // token is the next cheapest refusal, and it must happen before pricing so
@@ -288,7 +294,11 @@ export class CheckoutService {
        books' worth of stock. */
     const priced = await this.pricingService.priceCart(
       request.items,
-      { couponCode: request.couponCode, zone: request.customer.zone },
+      {
+        couponCode: request.couponCode,
+        zone: request.customer.zone,
+        paymentMethod: request.customer.method,
+      },
       tx,
     );
 
@@ -424,6 +434,41 @@ export class CheckoutService {
     );
 
     throw new TransactionIdAlreadyUsedError(transactionId ?? "", claim.orderNumber);
+  }
+
+  /**
+   * Refuse a cash-on-delivery checkout from a phone that already has a COD
+   * order in progress. See open-cod-order.ts for the rule.
+   *
+   * The lookup alone is not enough. At READ COMMITTED, two checkouts from the
+   * same phone (two tabs, a double tap with two different keys) could both
+   * find nothing and both insert. So the transaction first takes an advisory
+   * lock on the phone. The second checkout waits for the first to commit, and
+   * its lookup then sees the order the first one created.
+   *
+   * The lock is per phone and released at commit or rollback, so it only
+   * makes checkouts from one phone wait for each other. Every other checkout
+   * runs as before. It is taken before any row lock in the transaction, so it
+   * cannot form a deadlock with the stock decrements.
+   */
+  private async rejectOpenCodOrder(
+    request: PlaceOrderRequest,
+    idempotencyKey: string,
+    tx: Transaction,
+  ): Promise<void> {
+    if (request.customer.method !== "cash-on-delivery") return;
+
+    const matchKey = phoneMatchKey(request.customer.phone);
+    if (!matchKey) return;
+
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`cod-phone:${matchKey}`}, 0))`);
+
+    const open = await findOpenCodOrder(tx, matchKey, idempotencyKey);
+    if (!open) return;
+
+    this.logger.warn(`Checkout rejected: phone already has open COD order ${open.orderNumber}`);
+
+    throw new CodOrderAlreadyOpenError(open.orderNumber);
   }
 
   /**
@@ -573,16 +618,18 @@ export function orderValuesFrom(
     discountCodeSnapshot: priced.coupon?.code ?? null,
     discountCents: priced.coupon?.discountCents ?? 0,
 
+    codFeeCents: priced.codFeeCents,
     totalCents: priced.totalCents,
 
     customerNote: customer.notes ?? null,
     idempotencyKey,
     paymentMethod: customer.method,
 
-    /* Which wallet the transfer moved through. undefined (cash on delivery,
-       or a request predating this field) becomes null the same way the
-       receipt fields below do. */
-    provider: customer.provider ?? null,
+    /* Which wallet the transfer moved through. Only a manual transfer has
+       one: the form keeps a wallet the customer tapped before switching to
+       cash on delivery, and storing it would label a COD order "bKash".
+       undefined (a request predating this field) also becomes null. */
+    provider: customer.method === "manual-transfer" ? (customer.provider ?? null) : null,
 
     /* The manual-transfer receipt — the wallet the money came from and the
        transaction ID on the confirmation. Normalised to null rather than
@@ -590,6 +637,14 @@ export function orderValuesFrom(
        empty strings for these whenever cash on delivery is chosen. */
     senderNumber: senderNumberToStore(customer.senderNumber),
     transactionId: emptyToNull(customer.transactionId),
+
+    /* The COD commitment box. The schema refuses a COD order without it, so
+       for COD this is always the moment of placing; null for every other
+       method, where there is nothing to promise. */
+    codAcknowledgedAt:
+      customer.method === "cash-on-delivery" && customer.codAcknowledged === true
+        ? new Date()
+        : null,
   };
 }
 

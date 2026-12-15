@@ -33,6 +33,8 @@ import {
 import { waitForPayment } from "./wait-for-payment";
 import { ShippingFields } from "./shipping-fields";
 import { localizedZodResolver } from "@/lib/localized-resolver";
+import { routes } from "@/lib/routes";
+import { OpenCodOrderNotice, openCodOrderNumberOf } from "./open-cod-order-notice";
 
 /* --------------------------------------------------------------------------
    Checkout for a LOCKED waitlist invite — one reserved book, up to the
@@ -95,6 +97,9 @@ export function InviteCheckoutView({
      the number alone and throw the rest away. */
   const [placedOrder, setPlacedOrder] = useState<{ order: Order; email: string } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  /* The open COD order this phone already has, when that is why the order
+     was refused. See the same state in CheckoutView. */
+  const [openCodOrder, setOpenCodOrder] = useState<string | null>(null);
   const [verification, setVerification] = useState<PaymentVerificationStatus | null>(null);
   const [pendingOrder, setPendingOrder] = useState<{ order: Order; email: string } | null>(null);
   const [step, setStep] = useState<"delivery" | "payment">("delivery");
@@ -138,6 +143,7 @@ export function InviteCheckoutView({
     provider: t("checkout.payment.mobileMoneyLegend"),
     senderNumber: t("checkout.payment.senderNumber"),
     transactionId: t("checkout.payment.transactionId"),
+    codAcknowledged: t("checkout.payment.codAckLabel"),
   };
 
   function missingToast(names: readonly (keyof CheckoutValues)[]) {
@@ -195,11 +201,17 @@ export function InviteCheckoutView({
     isPlaceholderData,
     isError: quoteFailed,
   } = useQuery({
-    queryKey: ["invite-quote", JSON.stringify(items), zone || undefined],
+    queryKey: [
+      "invite-quote",
+      JSON.stringify(items),
+      zone || undefined,
+      method === "cash-on-delivery",
+    ],
     queryFn: () =>
       quoteCart(items, {
         zone: zone || undefined,
         inviteToken: token,
+        paymentMethod: method === "cash-on-delivery" ? "cash-on-delivery" : undefined,
       }),
     placeholderData: keepPreviousData,
     staleTime: 0,
@@ -209,7 +221,10 @@ export function InviteCheckoutView({
 
   async function placeOrder(values: CheckoutValues) {
     setSubmitError(null);
-    setVerification("verifying");
+    setOpenCodOrder(null);
+    // No payment to check for cash on delivery — see the same branch in CheckoutView.
+    const cod = values.method === "cash-on-delivery";
+    if (!cod) setVerification("verifying");
 
     try {
       const order = await placeOrderRequest(
@@ -219,6 +234,11 @@ export function InviteCheckoutView({
 
       // Counted as soon as the order exists — see the same call in CheckoutView.
       trackPurchase(order);
+
+      if (cod) {
+        setPlacedOrder({ order, email: values.email ?? "" });
+        return;
+      }
 
       // The claim inside the request is the only one, so this answer is final
       // and the modal resolves on it at once. See waitForPayment.
@@ -232,6 +252,13 @@ export function InviteCheckoutView({
          ("Book 2ff1c06a-…: requested 3, 1 available"). The invite holds its
          own book, so a stock refusal here is about one of the extra titles —
          said in the shopper's language, with the count to step down to. */
+      const openOrder = openCodOrderNumberOf(err);
+      setOpenCodOrder(openOrder);
+      if (openOrder) {
+        setSubmitError(null);
+        return;
+      }
+
       const refused = shortagesFromError(err, cart.lines, items);
       setSubmitError(
         refused
@@ -286,6 +313,7 @@ export function InviteCheckoutView({
               threshold: formatMoney(cart.freeDeliveryThreshold, money),
             }),
       deliveryUnknown: deliveryKnown ? undefined : t("cart.summary.deliveryPending"),
+      codFee: t("cart.summary.codFee"),
     },
     money,
   );
@@ -462,6 +490,11 @@ export function InviteCheckoutView({
                   setValue={setValue}
                   errors={errors}
                   method={method}
+                  codFeeNote={
+                    deliveryKnown && cart.codFeeIfCod > 0
+                      ? t("checkout.payment.codFeeNote")
+                      : undefined
+                  }
                   amount={total}
                   breakdown={rows.map((row) => (
                     <SummaryRow key={row.key} label={row.label} value={row.value} tone={row.tone} />
@@ -482,6 +515,12 @@ export function InviteCheckoutView({
                 one delivery fee and being charged another. */}
             {quoteFailed ? <Notice tone="error">{t("checkout.quoteFailed")}</Notice> : null}
             {submitError ? <Notice tone="error">{submitError}</Notice> : null}
+            {openCodOrder ? (
+              <OpenCodOrderNotice
+                orderNumber={openCodOrder}
+                orderHref={routes(locale).order(openCodOrder)}
+              />
+            ) : null}
 
             <div className="hidden lg:block">
               {primaryAction}

@@ -45,6 +45,7 @@ import { button } from "@/lib/variants";
 import { CheckoutItems } from "./checkout-items";
 import { BookPicker } from "./book-picker";
 import { CouponField } from "./coupon-field";
+import { OpenCodOrderNotice, openCodOrderNumberOf } from "./open-cod-order-notice";
 import { PaymentSection } from "./payment-section";
 import {
   PaymentVerificationModal,
@@ -115,6 +116,9 @@ export function CheckoutView({
      order failed, and the useful answer is a link to it rather than a
      sentence saying no. */
   const [reusedForOrder, setReusedForOrder] = useState<string | null>(null);
+  /* Same idea for cash on delivery: the open COD order this phone already
+     has, which is why a second one was refused. */
+  const [openCodOrder, setOpenCodOrder] = useState<string | null>(null);
   /* What the order endpoint refused for want of stock, pinned to the cart it
      refused. The quote is requoted straight after and normally says the same
      thing on its own; this covers the round-trip before it lands, and the
@@ -178,6 +182,7 @@ export function CheckoutView({
     provider: t("checkout.payment.mobileMoneyLegend"),
     senderNumber: t("checkout.payment.senderNumber"),
     transactionId: t("checkout.payment.transactionId"),
+    codAcknowledged: t("checkout.payment.codAckLabel"),
   };
 
   function missingToast(names: readonly (keyof CheckoutValues)[]) {
@@ -233,7 +238,13 @@ export function CheckoutView({
      flat placeholder rate, which the rail labels as pending. */
   const zone = useWatch({ control, name: "zone" });
   const zoneChosen = Boolean(zone);
-  const cart = useCart(zone || undefined, (couponMode && appliedCode) || undefined);
+  /* COD joins the quote so its charge lands in the total the customer sees,
+     ticks and is charged. */
+  const cart = useCart(
+    zone || undefined,
+    (couponMode && appliedCode) || undefined,
+    method === "cash-on-delivery",
+  );
 
   /* Whether this visit has had books in it. Set during render rather than in
      an effect (React's pattern for deriving from changing data), so the very
@@ -285,6 +296,7 @@ export function CheckoutView({
   async function placeOrder(values: CheckoutValues) {
     setSubmitError(null);
     setReusedForOrder(null);
+    setOpenCodOrder(null);
 
     if (shortages.length > 0) {
       setStep("delivery");
@@ -292,7 +304,11 @@ export function CheckoutView({
       return;
     }
 
-    setVerification("verifying");
+    /* The "checking your payment" modal is for a transfer the shopper has
+       already sent. A COD order has nothing to check — it goes straight to the
+       thank-you screen, which tells them how to confirm it. */
+    const cod = values.method === "cash-on-delivery";
+    if (!cod) setVerification("verifying");
 
     try {
       const order = await placeOrderRequest(
@@ -318,6 +334,12 @@ export function CheckoutView({
          idempotent per order number, so a retry or a re-render cannot sell
          the same order twice. */
       trackPurchase(order);
+
+      if (cod) {
+        setPlacedOrder({ order, email: values.email ?? "" });
+        cart.clear();
+        return;
+      }
 
       /* The server claims the payment once inside the request — a
          manual-transfer order comes back PAYMENT_CONFIRMED when the claim
@@ -360,9 +382,11 @@ export function CheckoutView({
          gets the generic sentence: the server's message is staff-facing
          English with internal ids in it, and the shopper reads in Bengali. */
       const claimedBy = reusedOrderNumberOf(err);
+      const openOrder = openCodOrderNumberOf(err);
 
       setReusedForOrder(claimedBy);
-      setSubmitError(claimedBy ? null : t("checkout.submitError"));
+      setOpenCodOrder(openOrder);
+      setSubmitError(claimedBy || openOrder ? null : t("checkout.submitError"));
     }
   }
 
@@ -475,6 +499,7 @@ export function CheckoutView({
               threshold: formatMoney(cart.freeDeliveryThreshold, money),
             }),
       deliveryUnknown: deliveryKnown ? undefined : t("cart.summary.deliveryPending"),
+      codFee: t("cart.summary.codFee"),
       discount:
         couponMode && cart.coupon
           ? t("checkout.coupon.summaryRow", { code: cart.coupon.code })
@@ -684,6 +709,11 @@ export function CheckoutView({
                     setValue={setValue}
                     errors={errors}
                     method={method}
+                    codFeeNote={
+                      deliveryKnown && cart.codFeeIfCod > 0
+                        ? t("checkout.payment.codFeeNote")
+                        : undefined
+                    }
                     amount={total}
                     breakdown={rows.map((row) => (
                       <SummaryRow
@@ -727,6 +757,13 @@ export function CheckoutView({
                     {t("checkout.transactionIdReusedTrack")}
                   </Link>
                 </Notice>
+              ) : null}
+
+              {openCodOrder ? (
+                <OpenCodOrderNotice
+                  orderNumber={openCodOrder}
+                  orderHref={path.order(openCodOrder)}
+                />
               ) : null}
 
               <div className="hidden lg:block">

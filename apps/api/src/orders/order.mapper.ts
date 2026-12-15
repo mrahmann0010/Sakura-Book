@@ -54,10 +54,12 @@ export function toOrderResponse(row: OrderRow): Order {
     subtotalCents: row.subtotalCents,
     deliveryCents: row.shippingCents,
     discountCents: row.discountCents,
+    codFeeCents: row.codFeeCents,
     totalCents: row.totalCents,
     couponCode: row.discountCodeSnapshot,
 
     paymentMethod: row.paymentMethod as PaymentMethod,
+    paymentStatus: row.paymentStatus,
     paymentProvider: row.provider as PaymentProvider | null,
     // The paying number, but never `transactionId` beside it — see the
     // contract's note on why the reference stays server-side.

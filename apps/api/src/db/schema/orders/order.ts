@@ -10,7 +10,14 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { orderStatusEnum, paymentMethodEnum, paymentProviderEnum } from "../enums";
+import {
+  codConfirmationChannelEnum,
+  orderPaymentStatusEnum,
+  orderStatusEnum,
+  paymentMethodEnum,
+  paymentProviderEnum,
+} from "../enums";
+import { openCodOrderPredicate, phoneMatchKeySql } from "../../open-cod-order.sql";
 import { coupons } from "../marketing/coupon";
 import { timestamps } from "../timestamps";
 import { orderItems } from "./order-item";
@@ -131,7 +138,14 @@ export const orders = pgTable(
     discountCodeSnapshot: text("discount_code_snapshot"), // the code as applied, e.g. "SAVE10"
     discountCents: integer("discount_cents").notNull().default(0),
 
-    // subtotalCents + shippingCents - discountCents
+    /**
+     * The cash-on-delivery charge (@sakura/contracts cod-fee), frozen at
+     * placement. Zero for prepaid orders and for COD orders placed before the
+     * charge existed.
+     */
+    codFeeCents: integer("cod_fee_cents").notNull().default(0),
+
+    // subtotalCents + shippingCents - discountCents + codFeeCents
     totalCents: integer("total_cents").notNull(),
 
     customerNote: text("customer_note"), // customer-facing: "gift wrap", "leave at gate", etc.
@@ -233,6 +247,31 @@ export const orders = pgTable(
     // orderStatusHistory is the source of truth for how the order got here.
     status: orderStatusEnum("status").notNull().default("PENDING"),
 
+    /**
+     * Where the money is — the other half of what `status` used to carry
+     * alone. Set only by `OrdersService.transition`, in the same transaction
+     * as the status change that moves it, from the rule in
+     * `orders/payment-status.ts`. Every order starts UNPAID; existing rows were
+     * backfilled by migration 0047.
+     */
+    paymentStatus: orderPaymentStatusEnum("payment_status").notNull().default("UNPAID"),
+
+    /* ---- Cash-on-delivery confirmation (docs/cod-orders.md) ----------------
+       A COD order waits in PENDING until the customer messages the shop and
+       staff approve it. These record that: the customer's commitment at
+       checkout, and who approved the order, when, and on what evidence. All
+       null for prepaid orders, and the approval half is null until approved.
+       ---------------------------------------------------------------------- */
+
+    /** When the customer ticked "I've seen the total and will pay on delivery". */
+    codAcknowledgedAt: timestamp("cod_acknowledged_at", { withTimezone: true }),
+    codConfirmedAt: timestamp("cod_confirmed_at", { withTimezone: true }),
+    /** The approving staff member's email, as the audit log records actors. */
+    codConfirmedBy: text("cod_confirmed_by"),
+    codConfirmationChannel: codConfirmationChannelEnum("cod_confirmation_channel"),
+    /** Staff-only: what was checked before approving. */
+    codConfirmationNote: text("cod_confirmation_note"),
+
     ...timestamps,
   },
   // Indexed for the Track Order lookup (order ID + email/phone), so this stays
@@ -308,6 +347,17 @@ export const orders = pgTable(
     index("orders_payment_claim_retry_idx")
       .on(table.paymentClaimRetryAt)
       .where(sql`"payment_claim_retry_at" IS NOT NULL`),
+
+    /* "Does this phone already have a COD order in progress?" — asked on every
+       COD checkout (orders/open-cod-order.ts). Partial, so it only holds the
+       COD orders not yet shipped or cancelled, and stays small however many
+       orders the shop has taken. Not unique: rows from before the rule may
+       already repeat a phone, and a unique index would fail to build on them.
+       The advisory lock in CheckoutService.rejectOpenCodOrder is what stops
+       two concurrent checkouts. */
+    index("orders_open_cod_phone_idx")
+      .on(phoneMatchKeySql(table.customerPhone))
+      .where(openCodOrderPredicate),
   ],
 );
 
