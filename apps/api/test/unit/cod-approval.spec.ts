@@ -20,6 +20,7 @@ import { reopenBlocker } from "../../src/orders/order-reopen";
 const CUSTOMER = {
   fullName: "Rumana Haque",
   phone: "01700000000",
+  secondaryPhone: "01800000000",
   address: "12 Green Road",
   city: "Dhaka",
   zone: "dhaka-city",

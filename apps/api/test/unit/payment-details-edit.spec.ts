@@ -48,6 +48,7 @@ describe("checkout", () => {
     fullName: "Rahim Uddin",
     email: "rahim@example.com",
     phone: "01711111111",
+    secondaryPhone: "01822222222",
     address: "House 1, Road 2",
     city: "Dhaka",
     zone: "dhaka-city",
@@ -55,6 +56,28 @@ describe("checkout", () => {
     provider: "bkash" as const,
     senderNumber: "01711111111",
   };
+
+  it("requires a second phone number", () => {
+    const parsed = checkoutSchema.safeParse({
+      ...base,
+      secondaryPhone: "  ",
+      transactionId: "ABC1234XYZ",
+    });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join("."))).toContain("secondaryPhone");
+  });
+
+  it("refuses a second phone that is the first one retyped", () => {
+    const parsed = checkoutSchema.safeParse({
+      ...base,
+      secondaryPhone: "+880 1711-111111",
+      transactionId: "ABC1234XYZ",
+    });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.message).toBe("Use a different number from the first one.");
+  });
 
   it("stores the ID without a copied label", () => {
     const parsed = checkoutSchema.safeParse({ ...base, transactionId: "TrxID ABC1234XYZ" });

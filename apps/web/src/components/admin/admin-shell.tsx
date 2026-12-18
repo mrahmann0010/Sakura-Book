@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { CUSTOMER_TABS } from "@/components/admin/customers-shell";
 import { CloseIcon, MenuIcon } from "@/components/admin/icons";
 import { AdminScreenSkeleton } from "@/components/admin/skeletons";
 import { AdminRailThemeSwitch } from "@/components/admin/theme-control";
@@ -49,8 +50,11 @@ const SESSION_REFRESH_INTERVAL_MS = 45 * 60 * 1000;
  *
  *   Dashboard                    — where you land
  *   Orders · Processing · Revenue — one order's life, in the order it happens
- *   Books · Stock · Waitlist      — the shelf: what is on it, how many, who is waiting
- *   Reviews · SMS · Settings      — everything else, ending in configuration
+ *   Books · Stock · Customers     — the shelf, and the people around it
+ *   Coupons · Settings            — everything else, ending in configuration
+ *
+ * Customers is one entry for three screens (Waitlist, Reviews, Send SMS),
+ * switched by tabs inside it, the same way Shop Settings holds its forms.
  *
  * Books and Stock sit together now, and the old Inventory heading's reasoning
  * survives the merge intact: they are still separate *screens* because a title
@@ -89,7 +93,9 @@ const NAV_CLUSTERS = [
   [
     { href: "/books", label: "Books" },
     { href: "/stock", label: "Stock" },
-    { href: "/waitlist", label: "Waitlist" },
+    // Waitlist, Reviews and Send SMS share this one entry and switch with
+    // tabs inside it; see `customers-shell.tsx`. Their URLs are unchanged.
+    { href: "/waitlist", label: "Customers", activeFor: CUSTOMER_TABS.map((t) => t.href) },
     /* Invite Waitlist — taken out of the rail, not deleted.
      *
      * The screen and its API are untouched and still work; only the way in is
@@ -103,12 +109,10 @@ const NAV_CLUSTERS = [
     // { href: "/waitlist/invite-batch", label: "Invite Waitlist" },
   ],
   [
-    { href: "/reviews", label: "Reviews" },
     // ADMIN only: a coupon changes what a customer pays, and the API refuses
     // the whole /admin/coupons surface to STAFF. Hidden rather than shown and
     // left to fail, so the rail never offers a screen that only errors.
     { href: "/coupons", label: "Coupons", adminOnly: true },
-    { href: "/sms", label: "Send SMS" },
     // Last, and one entry rather than four: payments, shipping, the reopening
     // date, and the notify page's book list are all configuration, edited a
     // few times a month. As separate entries they gave forms the same weight
@@ -118,7 +122,13 @@ const NAV_CLUSTERS = [
   ],
 ] as const;
 
-type NavItem = { href: string; label: string; adminOnly?: boolean };
+type NavItem = {
+  href: string;
+  label: string;
+  adminOnly?: boolean;
+  /** Extra paths that light this entry up, for an entry that fronts tabs. */
+  activeFor?: readonly string[];
+};
 
 /**
  * The packing table's rail: packing, handing over, and the shelf it reads.
@@ -259,9 +269,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
           screen. */}
       {navFor(role).map((cluster) => (
         <ul key={cluster[0].href} className="flex flex-col gap-0.5">
-          {cluster.map((item) => {
+          {cluster.map((item: NavItem) => {
             const href = `${base}${item.href}`;
-            const active = item.href === "" ? pathname === base : pathname.startsWith(href);
+            const active =
+              item.href === ""
+                ? pathname === base
+                : (item.activeFor ?? [item.href]).some((path) =>
+                    pathname.startsWith(`${base}${path}`),
+                  );
 
             return (
               <li key={item.href}>
